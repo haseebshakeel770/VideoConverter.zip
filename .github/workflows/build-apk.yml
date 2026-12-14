@@ -36,7 +36,21 @@ jobs:
 
       - name: Build APKs
         working-directory: ${{ env.PROJECT_DIR }}
-        run: gradle assembleDebug assembleRelease --stacktrace
+        run: |
+          set +e
+          gradle assembleDebug assembleRelease --console=plain --stacktrace > build.log 2>&1
+          CODE=$?
+          cat build.log
+          if [ $CODE -ne 0 ]; then
+            {
+              echo "### BUILD ERRORS (screenshot this box)"
+              echo '```'
+              grep -E '^e: ' build.log | sed -E 's#file://.*/app/src/#app/src/#' | head -40
+              grep -A 12 -E '^\* What went wrong' build.log | head -30
+              echo '```'
+            } | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          exit $CODE
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4
