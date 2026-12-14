@@ -15,47 +15,67 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Unzip project
+      - name: Find and unzip Android project
+        shell: bash
         run: |
-          set -e
-          unzip -q -o VideoConverter.zip -d project
-          FILE=$(find project -name settings.gradle.kts -print -quit)
-          if [ -z "$FILE" ]; then
-            echo "ERROR: settings.gradle.kts was not found inside VideoConverter.zip"
+          set -euo pipefail
+
+          echo "Files available in repository:"
+          find . -maxdepth 2 -type f -print
+
+          ZIP_FILE="$(find . -maxdepth 2 -type f -iname '*.zip' ! -path './.git/*' | head -n 1)"
+
+          if [ -z "$ZIP_FILE" ]; then
+            echo "::error::No ZIP file found in the repository root. Upload your Android project ZIP file to the repository."
             exit 1
           fi
-          DIR=$(dirname "$FILE")
-          echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
-          echo "Project found in: $DIR"
+
+          echo "Using ZIP file: $ZIP_FILE"
+          mkdir -p project
+          unzip -q -o "$ZIP_FILE" -d project
+
+          SETTINGS_FILE="$(find project -type f \( -name settings.gradle.kts -o -name settings.gradle \) | head -n 1)"
+
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "::error::Could not find settings.gradle.kts or settings.gradle inside the ZIP."
+            echo "Extracted files:"
+            find project -maxdepth 4 -type f | head -100
+            exit 1
+          fi
+
+          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Android project found in: $PROJECT_DIR"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: '17'
 
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.9"
+          gradle-version: '8.9'
 
       - name: Build APKs
         working-directory: ${{ env.PROJECT_DIR }}
+        shell: bash
         run: |
           set +e
           gradle assembleDebug assembleRelease --console=plain --stacktrace > build.log 2>&1
           CODE=$?
           cat build.log
-          if [ $CODE -ne 0 ]; then
+          if [ "$CODE" -ne 0 ]; then
             {
-              echo "### BUILD ERRORS (screenshot this box)"
+              echo "### BUILD ERRORS"
               echo '```'
-              grep -E '^e: ' build.log | sed -E 's#file://.*/app/src/#app/src/#' | head -40 || true
+              grep -E '^e: ' build.log | head -40 || true
               grep -A 12 -E '^\* What went wrong' build.log | head -30 || true
               echo '```'
             } | tee -a "$GITHUB_STEP_SUMMARY"
           fi
-          exit $CODE
+          exit "$CODE"
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4
@@ -65,7 +85,9 @@ jobs:
           if-no-files-found: error
 
       - name: Prepare website (privacy policy and terms)
+        shell: bash
         run: |
+          set -euo pipefail
           mkdir -p site
           cp "$PROJECT_DIR"/legal-pages/*.html site/
 
