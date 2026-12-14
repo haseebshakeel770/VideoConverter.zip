@@ -17,8 +17,13 @@ jobs:
 
       - name: Unzip project
         run: |
+          set -e
           unzip -q -o VideoConverter.zip -d project
-          FILE=$(find project -name settings.gradle.kts | head -n 1)
+          FILE=$(find project -name settings.gradle.kts -print -quit)
+          if [ -z "$FILE" ]; then
+            echo "ERROR: settings.gradle.kts was not found inside VideoConverter.zip"
+            exit 1
+          fi
           DIR=$(dirname "$FILE")
           echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
           echo "Project found in: $DIR"
@@ -45,8 +50,8 @@ jobs:
             {
               echo "### BUILD ERRORS (screenshot this box)"
               echo '```'
-              grep -E '^e: ' build.log | sed -E 's#file://.*/app/src/#app/src/#' | head -40
-              grep -A 12 -E '^\* What went wrong' build.log | head -30
+              grep -E '^e: ' build.log | sed -E 's#file://.*/app/src/#app/src/#' | head -40 || true
+              grep -A 12 -E '^\* What went wrong' build.log | head -30 || true
               echo '```'
             } | tee -a "$GITHUB_STEP_SUMMARY"
           fi
